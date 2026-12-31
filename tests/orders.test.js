@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtempSync, rmSync} from 'node:fs';
 import {createServer} from 'node:net';
+import {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -154,5 +155,96 @@ describe('Laundry shop API - existing behavior & bug #7', () => {
     assert.equal(report.status, 200);
     assert.ok(report.body.count >= 2);
     assert.ok(report.body.revenue >= 75000);
+  });
+
+  it('supports express orders: +30% after discount and same-day pickupDate', async () => {
+    const express3kg = await app.api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customer: 'Khách Gấp 3kg',
+        phone: '0901777001',
+        service: 'wash_dry',
+        weight: 3,
+        express: true,
+      }),
+    });
+    assert.equal(express3kg.status, 201);
+    assert.equal(express3kg.body.total, 78000);
+    assert.equal(express3kg.body.express, true);
+    assert.equal(express3kg.body.pickupDate, express3kg.body.receivedDate);
+
+    const express5kg = await app.api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customer: 'Khách Gấp 5kg',
+        phone: '0901777002',
+        service: 'wash_dry',
+        weight: 5,
+        express: true,
+      }),
+    });
+    assert.equal(express5kg.status, 201);
+    assert.equal(express5kg.body.total, 117000);
+    assert.equal(express5kg.body.express, true);
+    assert.equal(express5kg.body.pickupDate, express5kg.body.receivedDate);
+
+    const regular = await app.api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customer: 'Khách Thường',
+        phone: '0901777003',
+        service: 'wash_dry',
+        weight: 3,
+      }),
+    });
+    assert.equal(regular.status, 201);
+    assert.equal(regular.body.total, 60000);
+    assert.equal(regular.body.express, false);
+    assert.notEqual(regular.body.pickupDate, regular.body.receivedDate);
+  });
+
+  it('migrates legacy shop.db without express column and preserves old orders untouched', async () => {
+    const legacyDir = mkdtempSync(join(tmpdir(), 'laundry-legacy-'));
+    const legacyDbPath = join(legacyDir, 'legacy.db');
+    const legacyDb = new DatabaseSync(legacyDbPath);
+    legacyDb.exec(`CREATE TABLE orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer TEXT, phone TEXT, service TEXT, weight REAL, total INTEGER,
+      status TEXT, received_date TEXT, pickup_date TEXT, delivered_date TEXT
+    )`);
+    legacyDb
+      .prepare(
+        'INSERT INTO orders (customer,phone,service,weight,total,status,received_date,pickup_date,delivered_date) VALUES (?,?,?,?,?,?,?,?,?)',
+      )
+      .run('Phiếu Cũ', '0901888999', 'wash_dry', 5, 100000, 'received', '2026-12-20', '2026-12-22', null);
+    legacyDb.close();
+
+    const migratedApp = await startTestApp(legacyDbPath);
+    try {
+      const listRes = await migratedApp.api('/api/orders');
+      assert.equal(listRes.status, 200);
+      const oldOrder = listRes.body.find((o) => o.customer === 'Phiếu Cũ');
+      assert.ok(oldOrder);
+      assert.equal(oldOrder.total, 100000);
+      assert.equal(oldOrder.pickupDate, '2026-12-22');
+      assert.equal(oldOrder.express, false);
+
+      const newExpress = await migratedApp.api('/api/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          customer: 'Phiếu Mới Gấp',
+          phone: '0901888000',
+          service: 'wash_dry',
+          weight: 5,
+          express: true,
+        }),
+      });
+      assert.equal(newExpress.status, 201);
+      assert.equal(newExpress.body.total, 117000);
+      assert.equal(newExpress.body.express, true);
+    } finally {
+      await migratedApp.stop();
+      rmSync(legacyDir, {recursive: true, force: true});
+    }
   });
 });
