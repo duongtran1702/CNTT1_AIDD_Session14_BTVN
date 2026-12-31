@@ -195,12 +195,28 @@ describe('Laundry shop API - existing behavior & bug #7', () => {
         phone: '0901777003',
         service: 'wash_dry',
         weight: 3,
+        express: false,
       }),
     });
     assert.equal(regular.status, 201);
     assert.equal(regular.body.total, 60000);
     assert.equal(regular.body.express, false);
-    assert.notEqual(regular.body.pickupDate, regular.body.receivedDate);
+    const expectedRegularPickup = new Date(`${regular.body.receivedDate}T00:00:00`);
+    expectedRegularPickup.setDate(expectedRegularPickup.getDate() + 2);
+    const expectedDateStr = `${expectedRegularPickup.getFullYear()}-${String(expectedRegularPickup.getMonth() + 1).padStart(2, '0')}-${String(expectedRegularPickup.getDate()).padStart(2, '0')}`;
+    assert.equal(regular.body.pickupDate, expectedDateStr);
+
+    const invalidExpress = await app.api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customer: 'Khách Sai Kiểu',
+        phone: '0901777004',
+        service: 'wash_dry',
+        weight: 3,
+        express: 'true',
+      }),
+    });
+    assert.equal(invalidExpress.status, 400);
   });
 
   it('migrates legacy shop.db without express column and preserves old orders untouched', async () => {

@@ -7,7 +7,7 @@ export const SERVICE_PRICES = {
 export function calculateOrderTotal(service, weight, express = false) {
   const unitPrice = SERVICE_PRICES[service];
   const numericWeight = Number(weight);
-  if (!unitPrice || !(numericWeight > 0)) {
+  if (!unitPrice || !Number.isFinite(numericWeight) || numericWeight <= 0) {
     return 0;
   }
   let total = unitPrice * numericWeight;

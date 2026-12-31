@@ -14,4 +14,13 @@ describe('calculateOrderTotal', () => {
     assert.equal(calculateOrderTotal('wash_dry', 5, true), 117000);
     assert.equal(calculateOrderTotal('wash', 5, true), 87750);
   });
+
+  it('returns 0 for non-finite, non-positive weight, or unknown service', () => {
+    assert.equal(calculateOrderTotal('wash', 0, false), 0);
+    assert.equal(calculateOrderTotal('wash', -3, true), 0);
+    assert.equal(calculateOrderTotal('wash', Number.NaN, false), 0);
+    assert.equal(calculateOrderTotal('wash', Infinity, true), 0);
+    assert.equal(calculateOrderTotal('unknown', 5, false), 0);
+    assert.equal(calculateOrderTotal('wash_dry', 4.9, false), 98000);
+  });
 });

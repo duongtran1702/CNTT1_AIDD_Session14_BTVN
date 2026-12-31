@@ -22,8 +22,8 @@ if (!orderColumns.some((col) => col.name === 'express')) {
   db.exec('ALTER TABLE orders ADD COLUMN express INTEGER NOT NULL DEFAULT 0');
 }
 
-function day(n) {
-  var d = new Date();
+function day(n, baseDate = new Date()) {
+  var d = new Date(baseDate);
   d.setDate(d.getDate() + n);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
@@ -85,8 +85,11 @@ const server = createServer(async (req, res) => {
       return send(res, 400, {error: 'Trường express phải là boolean'});
     }
     const isExpress = Boolean(b.express);
+    const now = new Date();
+    const receivedDate = day(0, now);
+    const pickupDate = isExpress ? receivedDate : day(2, now);
     var info = db.prepare('INSERT INTO orders (customer,phone,service,weight,total,express,status,received_date,pickup_date,delivered_date) VALUES (?,?,?,?,?,?,?,?,?,?)')
-      .run(String(b.customer).trim(), b.phone, b.service, w, calculateOrderTotal(b.service, w, isExpress), isExpress ? 1 : 0, 'received', day(0), isExpress ? day(0) : day(2), null);
+      .run(String(b.customer).trim(), b.phone, b.service, w, calculateOrderTotal(b.service, w, isExpress), isExpress ? 1 : 0, 'received', receivedDate, pickupDate, null);
     return send(res, 201, toJson(db.prepare('SELECT * FROM orders WHERE id = ?').get(info.lastInsertRowid)));
   }
 
